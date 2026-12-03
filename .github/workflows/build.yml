@@ -10,8 +10,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Pokaz pliki
+        run: ls -la
+
       - name: Rozpakuj zip
-        run: unzip -o oledmod-github.zip
+        run: unzip -o ./*.zip
 
       - uses: actions/setup-java@v4
         with:
