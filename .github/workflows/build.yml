@@ -136,24 +136,34 @@ jobs:
                           shaderApplied = false;
                           return;
                       }
+                      // limit FPS = wybrane Hz (powyzej 260 vanilla traktuje to jako bez limitu)
+                      client.getWindow().setFramerateLimit(OledConfig.hz);
                       applyShader(client);
                   });
               }
 
               private static void applyShader(MinecraftClient client) {
-                  GameRendererInvoker gr = (GameRendererInvoker) client.gameRenderer;
-                  if (OledConfig.oled && !shaderApplied) {
-                      gr.oledmod$setPostProcessor(SHADER);
-                      shaderApplied = true;
-                  } else if (!OledConfig.oled && shaderApplied) {
-                      client.gameRenderer.clearPostProcessor();
+                  try {
+                      GameRendererInvoker gr = (GameRendererInvoker) client.gameRenderer;
+                      if (OledConfig.oled && !shaderApplied) {
+                          shaderApplied = true;
+                          gr.oledmod$setPostProcessor(SHADER);
+                      } else if (!OledConfig.oled && shaderApplied) {
+                          shaderApplied = false;
+                          client.gameRenderer.clearPostProcessor();
+                      }
+                  } catch (Throwable t) {
+                      // jesli shader sie nie da wlaczyc, wylaczamy tryb OLED zamiast wywalac gre
+                      OledConfig.oled = false;
                       shaderApplied = false;
+                      System.err.println("[oledmod] Shader OLED niedostepny: " + t);
                   }
               }
 
               public static void applyRefresh() {
                   MinecraftClient mc = MinecraftClient.getInstance();
                   mc.options.getEnableVsync().setValue(false);
+                  mc.getWindow().setFramerateLimit(OledConfig.hz);
                   OledConfig.save();
               }
           }
@@ -241,28 +251,6 @@ jobs:
               void oledmod$setPostProcessor(Identifier id);
           }
           EOF
-          mkdir -p src/main/java/com/oledmod/mixin
-          cat > src/main/java/com/oledmod/mixin/MinecraftClientMixin.java <<'EOF'
-          package com.oledmod.mixin;
-
-          import com.oledmod.OledConfig;
-          import net.minecraft.client.MinecraftClient;
-          import org.spongepowered.asm.mixin.Mixin;
-          import org.spongepowered.asm.mixin.injection.At;
-          import org.spongepowered.asm.mixin.injection.Inject;
-          import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-          @Mixin(MinecraftClient.class)
-          public class MinecraftClientMixin {
-              @Inject(method = "getFramerateLimit", at = @At("RETURN"), cancellable = true)
-              private void oledmod$limit(CallbackInfoReturnable<Integer> cir) {
-                  MinecraftClient mc = (MinecraftClient) (Object) this;
-                  if (mc.world != null) {
-                      cir.setReturnValue(OledConfig.hz);
-                  }
-              }
-          }
-          EOF
           mkdir -p src/main/resources/assets/oledmod/lang
           cat > src/main/resources/assets/oledmod/lang/en_us.json <<'EOF'
           {
@@ -340,11 +328,10 @@ jobs:
           mkdir -p src/main/resources
           cat > src/main/resources/oledmod.mixins.json <<'EOF'
           {
-            "required": true,
+            "required": false,
             "package": "com.oledmod.mixin",
             "compatibilityLevel": "JAVA_21",
-            "client": ["MinecraftClientMixin", "GameRendererInvoker"],
-            "injectors": { "defaultRequire": 1 }
+            "client": ["GameRendererInvoker"]
           }
           EOF
           ls -R src
