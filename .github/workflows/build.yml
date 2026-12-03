@@ -10,28 +10,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Pokaz pliki
-        run: ls -la
+      - name: Utworz pliki moda
+        run: |
+          mkdir -p src/main/java/com/oledmod/mixin
+          mkdir -p src/main/resources/assets/oledmod/lang
+          mkdir -p src/main/resources/assets/oledmod/post_effect
+          mkdir -p src/main/resources/assets/oledmod/shaders/post
 
-      - name: Rozpakuj zip
-        run: unzip -o ./*.zip
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'fabric-loom' version '1.10-SNAPSHOT'
+          }
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
+          version = project.mod_version
+          group = project.maven_group
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.14
+          repositories {}
 
-      - name: Build
-        run: gradle build --no-daemon
+          dependencies {
+              minecraft "com.mojang:minecraft:${project.minecraft_version}"
+              mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+              modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+              modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+          }
 
-      - name: Upload jar
-        uses: actions/upload-artifact@v4
-        with:
-          name: oledmod-jar
-          path: |
-            build/libs/*.jar
-            !build/libs/*-sources.jar
+          processResources {
+              inputs.property "version", project.version
+              filesMatching("fabric.mod.json") { expand "version": project.version }
+          }
+
+          tasks.withType(JavaCompile).configureEach { it.options.release = 21 }
+
+          java {
