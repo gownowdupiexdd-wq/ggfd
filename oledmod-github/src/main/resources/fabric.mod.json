@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "oledmod",
+  "version": "${version}",
+  "name": "OLED Monitor Simulator",
+  "description": "Wygląd OLED + symulacja odświeżania 60-540 Hz.",
+  "environment": "client",
+  "entrypoints": { "client": ["com.oledmod.OledMod"] },
+  "mixins": ["oledmod.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.8",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

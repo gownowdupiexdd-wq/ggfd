@@ -1,0 +1,13 @@
+BUDOWANIE .JAR PRZEZ GITHUB (bez instalowania czegokolwiek)
+
+1. Zaloz konto na github.com i utworz nowe repozytorium (New repository, nazwa np. oledmod).
+2. Rozpakuj ten zip. Wrzuc ZAWARTOSC folderu do repo (Add file > Upload files).
+   WAZNE: musi sie wrzucic tez ukryty folder ".github" - na Windows wlacz
+   w Eksploratorze: Widok > Pokaz > Ukryte elementy.
+3. Kliknij Commit changes.
+4. Wejdz w zakladke Actions - budowanie startuje samo (2-5 min).
+5. Gdy bedzie zielony ptaszek, kliknij ten przebieg i na dole w "Artifacts"
+   pobierz "oledmod-jar". To zip, a w nim oledmod-1.0.0.jar.
+6. .jar do .minecraft/mods + Fabric Loader 1.21.8 + Fabric API.
+
+Jesli build sie wysypie (czerwony X), kliknij go i wklej mi blad.
