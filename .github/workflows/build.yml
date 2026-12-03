@@ -10,6 +10,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Pokaz pliki w repo
+        run: ls -R | head -50
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -20,7 +23,6 @@ jobs:
           gradle-version: 8.14
 
       - name: Build
-        working-directory: oledmod   # <- nazwa twojego folderu
         run: gradle build --no-daemon
 
       - name: Upload jar
@@ -28,5 +30,5 @@ jobs:
         with:
           name: oledmod-jar
           path: |
-            oledmod/build/libs/*.jar   # <- nazwa twojego folderu
-            !oledmod/build/libs/*-sources.jar
+            build/libs/*.jar
+            !build/libs/*-sources.jar
