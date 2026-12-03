@@ -12,11 +12,6 @@ jobs:
 
       - name: Utworz pliki moda
         run: |
-          mkdir -p src/main/java/com/oledmod/mixin
-          mkdir -p src/main/resources/assets/oledmod/lang
-          mkdir -p src/main/resources/assets/oledmod/post_effect
-          mkdir -p src/main/resources/assets/oledmod/shaders/post
-
           cat > build.gradle <<'EOF'
           plugins {
               id 'fabric-loom' version '1.10-SNAPSHOT'
@@ -42,3 +37,334 @@ jobs:
           tasks.withType(JavaCompile).configureEach { it.options.release = 21 }
 
           java {
+              withSourcesJar()
+              sourceCompatibility = JavaVersion.VERSION_21
+              targetCompatibility = JavaVersion.VERSION_21
+          }
+          EOF
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx1G
+          minecraft_version=1.21.8
+          yarn_mappings=1.21.8+build.1
+          loader_version=0.16.14
+          fabric_version=0.129.0+1.21.8
+          mod_version=1.0.0
+          maven_group=com.oledmod
+          EOF
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  maven { url = 'https://maven.fabricmc.net/' }
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          EOF
+          mkdir -p src/main/java/com/oledmod
+          cat > src/main/java/com/oledmod/OledConfig.java <<'EOF'
+          package com.oledmod;
+
+          import net.fabricmc.loader.api.FabricLoader;
+
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.Properties;
+
+          public class OledConfig {
+              public static final int[] RATES = {60, 144, 240, 360, 540};
+
+              public static int hz = 144;
+              public static boolean oled = true;
+
+              private static Path file() {
+                  return FabricLoader.getInstance().getConfigDir().resolve("oledmod.properties");
+              }
+
+              public static void load() {
+                  try {
+                      if (!Files.exists(file())) return;
+                      Properties p = new Properties();
+                      p.load(Files.newInputStream(file()));
+                      hz = Integer.parseInt(p.getProperty("hz", "144"));
+                      oled = Boolean.parseBoolean(p.getProperty("oled", "true"));
+                  } catch (Exception ignored) {}
+              }
+
+              public static void save() {
+                  try {
+                      Properties p = new Properties();
+                      p.setProperty("hz", String.valueOf(hz));
+                      p.setProperty("oled", String.valueOf(oled));
+                      p.store(Files.newOutputStream(file()), "OLED Mod");
+                  } catch (Exception ignored) {}
+              }
+          }
+          EOF
+          mkdir -p src/main/java/com/oledmod
+          cat > src/main/java/com/oledmod/OledMod.java <<'EOF'
+          package com.oledmod;
+
+          import com.oledmod.mixin.GameRendererInvoker;
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.option.KeyBinding;
+          import net.minecraft.client.util.InputUtil;
+          import net.minecraft.util.Identifier;
+          import org.lwjgl.glfw.GLFW;
+
+          public class OledMod implements ClientModInitializer {
+              public static final Identifier SHADER = Identifier.of("oledmod", "oled");
+
+              private static KeyBinding openKey;
+              private static boolean shaderApplied = false;
+
+              @Override
+              public void onInitializeClient() {
+                  OledConfig.load();
+
+                  openKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                          "key.oledmod.open", InputUtil.Type.KEYSYM,
+                          GLFW.GLFW_KEY_RIGHT_SHIFT, "category.oledmod"));
+
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      while (openKey.wasPressed()) {
+                          client.setScreen(new OledScreen());
+                      }
+                      if (client.world == null) {
+                          shaderApplied = false;
+                          return;
+                      }
+                      applyShader(client);
+                  });
+              }
+
+              private static void applyShader(MinecraftClient client) {
+                  GameRendererInvoker gr = (GameRendererInvoker) client.gameRenderer;
+                  if (OledConfig.oled && !shaderApplied) {
+                      gr.oledmod$setPostProcessor(SHADER);
+                      shaderApplied = true;
+                  } else if (!OledConfig.oled && shaderApplied) {
+                      client.gameRenderer.clearPostProcessor();
+                      shaderApplied = false;
+                  }
+              }
+
+              public static void applyRefresh() {
+                  MinecraftClient mc = MinecraftClient.getInstance();
+                  mc.options.getEnableVsync().setValue(false);
+                  OledConfig.save();
+              }
+          }
+          EOF
+          mkdir -p src/main/java/com/oledmod
+          cat > src/main/java/com/oledmod/OledScreen.java <<'EOF'
+          package com.oledmod;
+
+          import net.minecraft.client.gui.DrawContext;
+          import net.minecraft.client.gui.screen.Screen;
+          import net.minecraft.client.gui.widget.ButtonWidget;
+          import net.minecraft.text.Text;
+
+          public class OledScreen extends Screen {
+              private static final int PANEL_W = 260;
+              private static final int PANEL_H = 200;
+
+              private ButtonWidget oledButton;
+
+              public OledScreen() {
+                  super(Text.literal("OLED Monitor"));
+              }
+
+              @Override
+              protected void init() {
+                  int left = (width - PANEL_W) / 2;
+                  int top = (height - PANEL_H) / 2;
+
+                  int y = top + 50;
+                  for (int hz : OledConfig.RATES) {
+                      addDrawableChild(ButtonWidget.builder(label(hz), b -> {
+                          OledConfig.hz = hz;
+                          OledMod.applyRefresh();
+                          clearAndInit();
+                      }).dimensions(left + 30, y, PANEL_W - 60, 20).build());
+                      y += 24;
+                  }
+
+                  oledButton = addDrawableChild(ButtonWidget.builder(oledLabel(), b -> {
+                      OledConfig.oled = !OledConfig.oled;
+                      OledConfig.save();
+                      b.setMessage(oledLabel());
+                  }).dimensions(left + 30, y + 6, PANEL_W - 60, 20).build());
+              }
+
+              private Text label(int hz) {
+                  boolean active = hz == OledConfig.hz;
+                  return Text.literal((active ? "\u00a7a> " : "\u00a77") + hz + " Hz");
+              }
+
+              private Text oledLabel() {
+                  return Text.literal("Tryb OLED: " + (OledConfig.oled ? "\u00a7aWLACZONY" : "\u00a7cWYLACZONY"));
+              }
+
+              @Override
+              public void renderBackground(DrawContext ctx, int mouseX, int mouseY, float delta) {
+                  super.renderBackground(ctx, mouseX, mouseY, delta);
+
+                  int left = (width - PANEL_W) / 2;
+                  int top = (height - PANEL_H) / 2;
+
+                  ctx.fill(left - 2, top - 2, left + PANEL_W + 2, top + PANEL_H + 2, 0xFF2A2A2A);
+                  ctx.fill(left, top, left + PANEL_W, top + PANEL_H, 0xF0000000);
+                  ctx.fill(left, top, left + PANEL_W, top + 32, 0xFF0B0B0B);
+                  ctx.fill(left, top + 32, left + PANEL_W, top + 34, 0xFF00D4FF);
+
+                  ctx.drawCenteredTextWithShadow(textRenderer, "\u00a7lOLED MONITOR", width / 2, top + 8, 0xFFFFFFFF);
+                  ctx.drawCenteredTextWithShadow(textRenderer,
+                          "Odswiezanie: " + OledConfig.hz + " Hz", width / 2, top + 21, 0xFF00D4FF);
+              }
+          }
+          EOF
+          mkdir -p src/main/java/com/oledmod/mixin
+          cat > src/main/java/com/oledmod/mixin/GameRendererInvoker.java <<'EOF'
+          package com.oledmod.mixin;
+
+          import net.minecraft.client.render.GameRenderer;
+          import net.minecraft.util.Identifier;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.gen.Invoker;
+
+          @Mixin(GameRenderer.class)
+          public interface GameRendererInvoker {
+              @Invoker("setPostProcessor")
+              void oledmod$setPostProcessor(Identifier id);
+          }
+          EOF
+          mkdir -p src/main/java/com/oledmod/mixin
+          cat > src/main/java/com/oledmod/mixin/MinecraftClientMixin.java <<'EOF'
+          package com.oledmod.mixin;
+
+          import com.oledmod.OledConfig;
+          import net.minecraft.client.MinecraftClient;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+          @Mixin(MinecraftClient.class)
+          public class MinecraftClientMixin {
+              @Inject(method = "getFramerateLimit", at = @At("RETURN"), cancellable = true)
+              private void oledmod$limit(CallbackInfoReturnable<Integer> cir) {
+                  MinecraftClient mc = (MinecraftClient) (Object) this;
+                  if (mc.world != null) {
+                      cir.setReturnValue(OledConfig.hz);
+                  }
+              }
+          }
+          EOF
+          mkdir -p src/main/resources/assets/oledmod/lang
+          cat > src/main/resources/assets/oledmod/lang/en_us.json <<'EOF'
+          {
+            "key.oledmod.open": "Open OLED panel",
+            "category.oledmod": "OLED Mod"
+          }
+          EOF
+          mkdir -p src/main/resources/assets/oledmod/post_effect
+          cat > src/main/resources/assets/oledmod/post_effect/oled.json <<'EOF'
+          {
+            "targets": {
+              "swap": {}
+            },
+            "passes": [
+              {
+                "vertex_shader": "minecraft:core/screenquad",
+                "fragment_shader": "oledmod:post/oled",
+                "inputs": [
+                  { "sampler_name": "In", "target": "minecraft:main" }
+                ],
+                "output": "swap"
+              },
+              {
+                "vertex_shader": "minecraft:core/screenquad",
+                "fragment_shader": "minecraft:post/blit",
+                "inputs": [
+                  { "sampler_name": "In", "target": "swap" }
+                ],
+                "output": "minecraft:main"
+              }
+            ]
+          }
+          EOF
+          mkdir -p src/main/resources/assets/oledmod/shaders/post
+          cat > src/main/resources/assets/oledmod/shaders/post/oled.fsh <<'EOF'
+          #version 330
+
+          uniform sampler2D InSampler;
+
+          in vec2 texCoord;
+          out vec4 fragColor;
+
+          void main() {
+              vec3 c = texture(InSampler, texCoord).rgb;
+
+              float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+              c = mix(vec3(luma), c, 1.25);
+
+              c = (c - 0.5) * 1.12 + 0.5;
+              c = max(c - 0.03, 0.0) / 0.97;
+              c = pow(c, vec3(1.08));
+
+              fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+          }
+          EOF
+          mkdir -p src/main/resources
+          cat > src/main/resources/fabric.mod.json <<'EOF'
+          {
+            "schemaVersion": 1,
+            "id": "oledmod",
+            "version": "${version}",
+            "name": "OLED Monitor Simulator",
+            "description": "Wyglad OLED + symulacja odswiezania 60-540 Hz.",
+            "environment": "client",
+            "entrypoints": { "client": ["com.oledmod.OledMod"] },
+            "mixins": ["oledmod.mixins.json"],
+            "depends": {
+              "fabricloader": ">=0.16.0",
+              "minecraft": "1.21.8",
+              "java": ">=21",
+              "fabric-api": "*"
+            }
+          }
+          EOF
+          mkdir -p src/main/resources
+          cat > src/main/resources/oledmod.mixins.json <<'EOF'
+          {
+            "required": true,
+            "package": "com.oledmod.mixin",
+            "compatibilityLevel": "JAVA_21",
+            "client": ["MinecraftClientMixin", "GameRendererInvoker"],
+            "injectors": { "defaultRequire": 1 }
+          }
+          EOF
+          ls -R src
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14
+
+      - name: Build
+        run: gradle build --no-daemon
+
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: oledmod-jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
