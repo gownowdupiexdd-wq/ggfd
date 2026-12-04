@@ -136,8 +136,8 @@ jobs:
                           shaderApplied = false;
                           return;
                       }
-                      // limit FPS = wybrane Hz (powyzej 260 vanilla traktuje to jako bez limitu)
-                      client.getWindow().setFramerateLimit(OledConfig.hz);
+                      // limit FPS = wybrane Hz (w 1.21.8 limit liczy InactivityFpsLimiter)
+                      client.getInactivityFpsLimiter().setMaxFps(OledConfig.hz);
                       applyShader(client);
                   });
               }
@@ -163,7 +163,7 @@ jobs:
               public static void applyRefresh() {
                   MinecraftClient mc = MinecraftClient.getInstance();
                   mc.options.getEnableVsync().setValue(false);
-                  mc.getWindow().setFramerateLimit(OledConfig.hz);
+                  mc.getInactivityFpsLimiter().setMaxFps(OledConfig.hz);
                   OledConfig.save();
               }
           }
